@@ -49,6 +49,7 @@ async def main():
         total_points=1,
         task_count=1,
         reply_text="测试时间字段",
+        capability="chore",
     )
     ri_ok = ri_res is not None and ri_res.get("code") == 0
     print(f"  {'✅ OK' if ri_ok else '❌ FAIL'}  code={ri_res.get('code') if ri_res else None}")
@@ -60,6 +61,7 @@ async def main():
         chat_id="test_chat",
         sender_id="test_user",
         task_type="洗碗",
+        task_code="wash_dishes",
         points=1,
         confidence=1.0,
         evidence="测试时间字段",

@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from app.chore_service import (
     calculate_total_points,
     format_chore_reply,
-    get_default_task_types,
+    get_default_task_codes,
 )
 from app.llm_parser import llm_parser
 
@@ -19,7 +19,7 @@ async def test_one(label: str, text: str, expect_tasks: int = -1, expect_points:
     print(f"[{label}] 原始: {text}")
     print(f"{'='*60}")
 
-    result = await llm_parser.parse_chore_text(text, get_default_task_types())
+    result = await llm_parser.parse_chore_text(text, get_default_task_codes())
 
     print(f"  LLM 原始响应: {result.raw_response[:200]}")
     print(f"  任务数: {len(result.tasks)}")
@@ -28,12 +28,14 @@ async def test_one(label: str, text: str, expect_tasks: int = -1, expect_points:
 
     if result.tasks:
         for t in result.tasks:
-            print(f"    - {t.task_type} (conf={t.confidence}, evi={t.evidence})")
+            print(f"    - {t.task_code} / {t.task_type} (conf={t.confidence}, evi={t.evidence})")
         total = calculate_total_points(result.tasks)
         print(f"  积分: {total}")
         print(f"  回复:\n{format_chore_reply(result.tasks, total)}")
     else:
         print("  无任务")
+    for request in result.clarifications:
+        print(f"  需澄清: {request.quote} -> {[t.task_code for t in request.candidates]}")
 
     if expect_tasks >= 0:
         assert len(result.tasks) == expect_tasks, (
@@ -48,7 +50,7 @@ async def test_one(label: str, text: str, expect_tasks: int = -1, expect_points:
 
 async def main():
     print("=" * 60)
-    print("LLM 解析器测试 — 13 类任务（清洁打扫合并）")
+    print("LLM 解析器测试 — 叶子动作 + 范围边界")
     print("=" * 60)
 
     if not os.environ.get("LLM_API_KEY") and not os.path.exists(".env"):
@@ -176,6 +178,7 @@ async def main():
     await test_one("N2-提醒换水", "提醒我给虎妞换水", expect_tasks=0)
     await test_one("N3-没水了", "虎妞饮水机没水了", expect_tasks=0)
     await test_one("N4-虎妞可爱", "虎妞好可爱", expect_tasks=0)
+    await test_one("N5-他洗了碗", "我妈洗了碗", expect_tasks=0)
 
     # O. 组合任务新场景
     print("\n\n>>> O. 组合任务新场景")
@@ -188,12 +191,22 @@ async def main():
     await test_one("O7-清洁打扫+拖地", "清理了厨房，又拖了地", expect_tasks=2, expect_points=2)
     await test_one("O8-清洁打扫+倒垃圾", "刷了马桶，也倒了垃圾", expect_tasks=2, expect_points=2)
 
-    # P. 同类去重
-    print("\n\n>>> P. 同类子动作去重")
-    await test_one("P1-去重-虎妞照护", "铲了猫砂，又换了水，还添了粮", expect_tasks=1, expect_points=1)
+    # P. 叶子动作计分
+    print("\n\n>>> P. 叶子动作分别计分")
+    await test_one("P1-虎妞照护三项", "铲了猫砂，又换了水，还添了粮", expect_tasks=3, expect_points=3)
     await test_one("P2-去重-清洁打扫-台面", "擦了桌子，擦了灶台，台面也擦了", expect_tasks=1, expect_points=1)
-    await test_one("P3-去重-清洁打扫-卫生间", "刷了马桶，顺手把洗手台也擦了", expect_tasks=1, expect_points=1)
-    await test_one("P4-去重-清洁打扫-混合", "擦了桌子，也擦了台面，还刷了马桶", expect_tasks=1, expect_points=1)
+    await test_one("P3-清洁打扫-两个叶子", "刷了马桶，顺手把洗手台也擦了", expect_tasks=2, expect_points=2)
+    await test_one("P4-清洁打扫-两个叶子", "擦了桌子，也擦了台面，还刷了马桶", expect_tasks=2, expect_points=2)
+    await test_one("P5-擦桌+刷马桶", "擦了桌子又刷了马桶", expect_tasks=2, expect_points=2)
+
+    # Q. 范围与完成度
+    print("\n\n>>> Q. 范围、完成度与次数")
+    await test_one("Q1-进行中", "我正在洗碗", expect_tasks=0)
+    await test_one("Q2-做了一半", "洗碗做到一半了", expect_tasks=0)
+    await test_one("Q3-没做完", "地还没拖完", expect_tasks=0)
+    await test_one("Q4-明确重复", "我拖了两次地", expect_tasks=2, expect_points=2)
+    await test_one("Q5-不同对象同动作", "我擦了桌子和灶台", expect_tasks=1, expect_points=1)
+    await test_one("Q6-混合完成与未完成", "我洗了碗，地还没拖", expect_tasks=1, expect_points=1)
 
     print("\n\n" + "=" * 60)
     print("LLM 解析测试完成 ✅")

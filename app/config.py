@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     feishu_table_raw_inputs: str = ""
     feishu_table_chore_records: str = ""
     feishu_table_settlement_records: str = ""
+    feishu_table_family_bills: str = ""
     feishu_table_reminder_records: str = ""
 
     member_map_json: str = ""
@@ -32,6 +33,8 @@ class Settings(BaseSettings):
     rule_fallback_enabled: bool = True
     query_enabled: bool = True
     recent_query_max_days: int = 30
+    clarification_ttl_seconds: int = 600
+    bookkeeping_enabled: bool = False
 
     @property
     def settlement_anchor_date(self) -> date | None:

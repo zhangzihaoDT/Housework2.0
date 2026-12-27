@@ -13,9 +13,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # Clear any cached pydantic-settings by re-loading
 import importlib
 import app.config
+
 importlib.reload(app.config)
 
 import app.chore_service as cs
+
 importlib.reload(cs)
 
 from datetime import datetime
@@ -42,8 +44,12 @@ def test_member_mapping():
     assert "..." in name or len(name) < len("ou_c8dc1234abcd5678bd86")
 
     cs._member_map = None
-    assert get_member_name("ou_user_a") == "Alice", f"expected Alice, got {get_member_name('ou_user_a')!r}"
-    assert get_member_name("ou_user_b") == "Bob", f"expected Bob, got {get_member_name('ou_user_b')!r}"
+    assert get_member_name("ou_user_a") == "Alice", (
+        f"expected Alice, got {get_member_name('ou_user_a')!r}"
+    )
+    assert get_member_name("ou_user_b") == "Bob", (
+        f"expected Bob, got {get_member_name('ou_user_b')!r}"
+    )
     unknown = get_member_name("ou_unknown")
     assert "..." in unknown or unknown != "Alice"
     print("  mapped: Alice, Bob, unknown -> abbreviated")
@@ -163,6 +169,7 @@ def test_reply_write_fail_format():
 def test_supported_tasks():
     print("\n=== 测试支持任务列表 ===")
     from app.chore_service import format_supported_tasks_reply
+
     reply = format_supported_tasks_reply()
     print(f"  {reply}")
     assert "做饭" in reply
@@ -174,6 +181,7 @@ def test_supported_tasks():
 def test_default_task_types():
     print("\n=== 测试默认任务类型 ===")
     from app.chore_service import get_default_task_types
+
     types = get_default_task_types()
     assert len(types) == 13
     assert "做饭" in types
@@ -205,25 +213,44 @@ def test_rule_parser():
     from app.chore_rules import match_chores
 
     def types(text):
-        return [t.task_type for t in match_chores(text)]
+        return [t.task_code for t in match_chores(text)]
 
     exact_cases = {
-        "备菜": ["做饭"],
-        "我拖了地": ["拖地"],
-        "扫地": ["扫地"],
-        "打扫卫生间地板": ["清洁打扫"],
-        "拖了两次地": ["拖地", "拖地"],
-        "扫了地，又扫了一遍": ["扫地", "扫地"],
-        "擦了桌子又擦了灶台": ["清洁打扫"],
-        "铲了猫砂又换了水": ["虎妞照护"],
-        "我洗了碗还拖了地": ["洗碗", "拖地"],
-        "衣服收了，也叠好了": ["收衣服", "叠衣铺床"],
+        "备菜": ["cook_meal"],
+        "我拖了地": ["mop_floor"],
+        "扫地": ["sweep_floor"],
+        "打扫卫生间地板": ["clean_bathroom"],
+        "拖了两次地": ["mop_floor", "mop_floor"],
+        "扫了地，又扫了一遍": ["sweep_floor", "sweep_floor"],
+        "擦了桌子又擦了灶台": ["wipe_surface"],
+        "擦了桌子又刷了马桶": ["wipe_surface", "brush_toilet"],
+        "铲了猫砂又换了水": ["scoop_litter", "refill_pet_water"],
+        "铲了猫砂又换了水，还添了粮": [
+            "scoop_litter",
+            "refill_pet_water",
+            "feed_pet",
+        ],
+        "我洗了碗还拖了地": ["wash_dishes", "mop_floor"],
+        "衣服收了，也叠好了": ["collect_clothes", "fold_clothes"],
     }
     for text, expected in exact_cases.items():
         got = types(text)
         assert got == expected, f"match_chores({text!r}) = {got}, expected {expected}"
 
-    empty_cases = ["该拖地了", "提醒我洗碗", "我等会儿去洗碗", "地拖了吗", "我没扫地", "别拖地了"]
+    empty_cases = [
+        "该拖地了",
+        "提醒我洗碗",
+        "我等会儿去洗碗",
+        "地拖了吗",
+        "我没扫地",
+        "别拖地了",
+        "今天谁洗碗？",
+        "我妈洗了碗",
+        "我正在洗碗",
+        "洗碗做到一半",
+        "叠纸",
+        "给花换水",
+    ]
     for text in empty_cases:
         got = types(text)
         assert got == [], f"match_chores({text!r}) should be empty, got {got}"
@@ -232,13 +259,45 @@ def test_rule_parser():
     print("  ✅ 规则解析正常")
 
 
+def test_leaf_scoring():
+    print("\n=== 测试叶子动作计分 ===")
+    from app.chore_taxonomy import ACTIONS_BY_CODE, SUPPORTED_BUCKETS, SUPPORTED_TASK_CODES
+
+    assert len(SUPPORTED_TASK_CODES) == len(set(SUPPORTED_TASK_CODES))
+    assert len(SUPPORTED_BUCKETS) == 13
+    assert all(code in ACTIONS_BY_CODE for code in SUPPORTED_TASK_CODES)
+
+    same_bucket = [
+        ParsedChoreTask(task_type="清洁打扫", task_code="wipe_surface", evidence="擦了桌子"),
+        ParsedChoreTask(task_type="清洁打扫", task_code="brush_toilet", evidence="刷了马桶"),
+    ]
+    assert calculate_total_points(same_bucket) == 2
+    reply = format_chore_reply(same_bucket, 2)
+    assert "擦拭桌面台面" in reply
+    assert "刷马桶" in reply
+    print("  ✅ 同大类的不同叶子动作分别计分")
+
+
 def test_intent_classification():
     print("\n=== 测试查询意图识别 ===")
     from app.query_service import classify_intent
 
     assert classify_intent("近5天我都做了哪些家务") == {"type": "recent_chores", "days": 5}
     assert classify_intent("最近3天做了什么家务") == {"type": "recent_chores", "days": 3}
-    assert classify_intent("本轮截至目前累计得分对比") == {"type": "period_score", "period": "current"}
+    assert classify_intent("最近三天的家务积分情况") == {
+        "type": "recent_summary",
+        "days": 3,
+    }
+    assert classify_intent("近三天家务汇总") == {"type": "recent_summary", "days": 3}
+    assert classify_intent("近 10 日家务积分情况") == {
+        "type": "recent_summary",
+        "days": 10,
+    }
+    assert classify_intent("最近3天我都做了哪些家务") == {"type": "recent_chores", "days": 3}
+    assert classify_intent("本轮截至目前累计得分对比") == {
+        "type": "period_score",
+        "period": "current",
+    }
     assert classify_intent("上一轮得分") == {"type": "period_score", "period": "last"}
     assert classify_intent("我扫地了") == {"type": "chore_log"}
     assert classify_intent("帮我记一下我拖了地") == {"type": "chore_log"}
@@ -259,6 +318,7 @@ if __name__ == "__main__":
     test_supported_tasks()
     test_default_task_types()
     test_rule_parser()
+    test_leaf_scoring()
     test_intent_classification()
     print("\n" + "=" * 40)
     print("所有测试通过 ✅")

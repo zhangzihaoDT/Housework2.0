@@ -59,9 +59,9 @@ async def on_message(msg):
         receive_id=msg.chat_id if msg.chat_type == "group" else msg.sender_id,
     )
 
-    from app.event_handler import handle_chore_message
+    from app.event_handler import handle_incoming_message
 
-    reply = await handle_chore_message(parsed)
+    reply = await handle_incoming_message(parsed)
     if reply:
         logger.info("[WS] replied: message_id=%s reply=%s", msg.message_id, reply)
     else:
@@ -73,9 +73,7 @@ async def main():
     app_secret = settings.feishu_app_secret
 
     if not app_id or not app_secret:
-        logger.error(
-            "FEISHU_APP_ID and FEISHU_APP_SECRET must be set in .env"
-        )
+        logger.error("FEISHU_APP_ID and FEISHU_APP_SECRET must be set in .env")
         sys.exit(1)
 
     channel = FeishuChannel(

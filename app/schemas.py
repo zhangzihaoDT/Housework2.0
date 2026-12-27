@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class FeishuChallenge(BaseModel):
@@ -43,14 +43,43 @@ class ParsedIncomingMessage(BaseModel):
 
 class ParsedChoreTask(BaseModel):
     task_type: str
+    task_code: str = ""
     confidence: float = 1.0
     evidence: str = ""
 
 
+class ClarificationRequest(BaseModel):
+    quote: str = ""
+    candidates: list[ParsedChoreTask] = Field(default_factory=list)
+    reason: str = ""
+
+
 class LLMParseResult(BaseModel):
-    tasks: list[ParsedChoreTask] = []
-    ignored: list[str] = []
+    tasks: list[ParsedChoreTask] = Field(default_factory=list)
+    ignored: list[str] = Field(default_factory=list)
     need_confirm: bool = False
+    clarifications: list[ClarificationRequest] = Field(default_factory=list)
+    raw_response: str | None = None
+    failed: bool = False
+
+
+class BookkeepingEvent(BaseModel):
+    quote: str = ""
+    actor: str = "none"
+    completion: str = "none"
+    decision: str = "ignore"
+    direction: str = "unknown"
+    amount: str | None = None
+    item: str | None = None
+    category: str | None = None
+    occurred_date: str | None = None
+    missing: list[str] = Field(default_factory=list)
+    reason: str = ""
+    confidence: float = 0.0
+
+
+class BookkeepingParseResult(BaseModel):
+    events: list[BookkeepingEvent] = Field(default_factory=list)
     raw_response: str | None = None
     failed: bool = False
 

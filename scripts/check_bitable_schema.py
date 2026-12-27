@@ -46,8 +46,25 @@ async def main():
     else:
         print(f"❌ 缺失字段: {cr['missing']}")
         print("请手动在飞书多维表格中添加以上缺失字段")
+    if cr.get("optional_missing"):
+        print(f"建议补充字段: {cr['optional_missing']}（用于保存更细的叶子动作）")
 
-    all_ok = ri["ok"] and cr["ok"]
+    fb = result["family_bills"]
+    print("\n--- 家庭账单 ---")
+    if not fb["configured"]:
+        print("FEISHU_TABLE_FAMILY_BILLS 未配置，跳过检查")
+    else:
+        print(f"当前字段 ({len(fb['fields'])}): {fb['fields']}")
+        if fb["ok"]:
+            print("缺失字段: 无")
+            print("✅ 家庭账单字段完整")
+        else:
+            print(f"❌ 缺失字段: {fb['missing']}")
+            print("请手动在飞书「家庭账单」表中添加以上缺失字段")
+        if fb.get("optional_missing"):
+            print(f"建议补充字段: {fb['optional_missing']}")
+
+    all_ok = ri["ok"] and cr["ok"] and fb["ok"]
     print("\n" + "=" * 60)
     if all_ok:
         print("所有字段完整 ✅")

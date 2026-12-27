@@ -5,6 +5,12 @@ import re
 import logging
 
 from app.config import settings
+from app.chore_taxonomy import (
+    ACTIONS_BY_CODE,
+    SUPPORTED_BUCKETS,
+    SUPPORTED_TASK_CODES,
+    get_task_label,
+)
 from app.schemas import ParsedChoreTask
 from app.time_utils import get_date_fields as _get_date_fields
 
@@ -61,7 +67,11 @@ def get_date_fields(ts: int | None = None) -> dict[str, str]:
 
 
 def get_default_task_types() -> list[str]:
-    return list(TASK_POINTS.keys())
+    return list(SUPPORTED_BUCKETS)
+
+
+def get_default_task_codes() -> list[str]:
+    return list(SUPPORTED_TASK_CODES)
 
 
 def get_task_points(task_type: str) -> int:
@@ -69,7 +79,13 @@ def get_task_points(task_type: str) -> int:
 
 
 def calculate_total_points(tasks: list[ParsedChoreTask]) -> int:
-    return sum(get_task_points(t.task_type) for t in tasks)
+    total = 0
+    for task in tasks:
+        if ACTIONS_BY_CODE.get(task.task_code):
+            total += 1
+        else:
+            total += get_task_points(task.task_type)
+    return total
 
 
 SUPPORTED_TASKS_TEXT = "当前支持：做饭、洗碗、扫地、拖地、倒垃圾、洗衣服、晾衣服、收衣服、整理收纳、叠衣铺床、换洗床品、清洁打扫、虎妞照护。"
@@ -82,8 +98,12 @@ def format_supported_tasks_reply() -> str:
 def format_chore_reply(tasks: list[ParsedChoreTask], total_points: int) -> str:
     lines = [f"已记录 {len(tasks)} 项家务，共 {total_points} 分："]
     for t in tasks:
-        pts = get_task_points(t.task_type)
-        lines.append(f"- {t.task_type}：{pts} 分")
+        pts = 1 if ACTIONS_BY_CODE.get(t.task_code) else get_task_points(t.task_type)
+        label = get_task_label(t) or t.task_type
+        if label != t.task_type:
+            lines.append(f"- {label}（{t.task_type}）：{pts} 分")
+        else:
+            lines.append(f"- {label}：{pts} 分")
     return "\n".join(lines)
 
 

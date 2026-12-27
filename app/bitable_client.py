@@ -32,6 +32,7 @@ class BitableClient:
         self._table_raw_inputs = settings.feishu_table_raw_inputs
         self._table_chore_records = settings.feishu_table_chore_records
         self._table_settlement_records = settings.feishu_table_settlement_records
+        self._table_family_bills = settings.feishu_table_family_bills
         self._base_url = "https://open.feishu.cn/open-apis"
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
@@ -43,6 +44,10 @@ class BitableClient:
     @property
     def is_configured(self) -> bool:
         return bool(self._app_token)
+
+    @property
+    def is_bookkeeping_configured(self) -> bool:
+        return bool(self._app_token and self._table_family_bills)
 
     async def _get_headers(self) -> dict[str, str] | None:
         token = await _feishu_client.get_tenant_access_token()
@@ -247,16 +252,38 @@ class BitableClient:
 
     async def validate_required_fields(self) -> dict:
         raw_inputs_required = {
-            "message_id", "chat_id", "sender_id", "raw_text",
-            "normalized_text", "chore_text", "status", "received_at",
-            "ai_result_json", "total_points", "task_count",
-            "reply_text", "error_message",
+            "message_id",
+            "chat_id",
+            "sender_id",
+            "raw_text",
+            "normalized_text",
+            "chore_text",
+            "status",
+            "received_at",
+            "ai_result_json",
+            "total_points",
+            "task_count",
+            "reply_text",
+            "error_message",
+            "capability",
         }
         chore_records_required = {
-            "record_id", "message_id", "chat_id", "sender_id",
-            "member_name", "task_type", "points", "confidence",
-            "evidence", "source_text", "status", "created_at",
-            "date", "week", "month", "period_id",
+            "record_id",
+            "message_id",
+            "chat_id",
+            "sender_id",
+            "member_name",
+            "task_type",
+            "points",
+            "confidence",
+            "evidence",
+            "source_text",
+            "status",
+            "created_at",
+            "date",
+            "week",
+            "month",
+            "period_id",
         }
 
         raw_fields = await self._get_table_fields_cached(self._table_raw_inputs)
@@ -267,6 +294,25 @@ class BitableClient:
         chore_set = set(chore_fields)
         chore_missing = sorted(chore_records_required - chore_set)
 
+        family_bills = {
+            "configured": bool(self._table_family_bills),
+            "ok": True,
+            "missing": [],
+            "optional_missing": [],
+            "fields": [],
+        }
+        if self._table_family_bills:
+            bill_fields = await self._get_table_fields_cached(self._table_family_bills)
+            bill_set = set(bill_fields)
+            bill_required = {"项目", "金额", "时间", "来源消息ID", "来源序号"}
+            family_bills = {
+                "configured": True,
+                "ok": bill_required <= bill_set,
+                "missing": sorted(bill_required - bill_set),
+                "optional_missing": sorted({"支出方", "分类"} - bill_set),
+                "fields": bill_fields,
+            }
+
         return {
             "raw_inputs": {
                 "ok": len(raw_missing) == 0,
@@ -276,8 +322,10 @@ class BitableClient:
             "chore_records": {
                 "ok": len(chore_missing) == 0,
                 "missing": chore_missing,
+                "optional_missing": sorted({"task_code"} - chore_set),
                 "fields": chore_fields,
             },
+            "family_bills": family_bills,
         }
 
     async def find_raw_input_by_message_id(self, message_id: str) -> bool:
@@ -355,6 +403,7 @@ class BitableClient:
         task_count: int | None = None,
         reply_text: str | None = None,
         error_message: str | None = None,
+        capability: str | None = None,
     ) -> dict | None:
         from app.time_utils import to_datetime
 
@@ -378,7 +427,45 @@ class BitableClient:
             fields["reply_text"] = reply_text
         if error_message is not None:
             fields["error_message"] = error_message
+        if capability is not None:
+            fields["capability"] = capability
         return await self._append_record(self._table_raw_inputs, fields)
+
+    async def find_family_bill_source_sequences(self, message_id: str) -> set[int]:
+        """查询某条消息已经写入过哪些来源序号。"""
+        if not self.is_bookkeeping_configured:
+            return set()
+        records = await self._search_records(
+            table_id=self._table_family_bills,
+            field_names=["来源消息ID", "来源序号"],
+            conditions=[
+                {
+                    "field_name": "来源消息ID",
+                    "operator": "is",
+                    "value": [message_id],
+                }
+            ],
+        )
+        sequences: set[int] = set()
+        for record in records:
+            value = record.get("fields", {}).get("来源序号")
+            if isinstance(value, list):
+                value = value[0] if value else None
+            try:
+                if value is not None:
+                    sequences.add(int(float(value)))
+            except (TypeError, ValueError):
+                logger.warning(
+                    "family bill record has invalid 来源序号: message_id=%s value=%r",
+                    message_id,
+                    value,
+                )
+        return sequences
+
+    async def append_family_bill_record(self, fields: dict) -> dict | None:
+        if not self.is_bookkeeping_configured:
+            return None
+        return await self._append_record(self._table_family_bills, fields)
 
     async def append_chore_record(
         self,
@@ -397,6 +484,7 @@ class BitableClient:
         week: str | None = None,
         month: str | None = None,
         period_id: str | None = None,
+        task_code: str | None = None,
     ) -> dict | None:
         from app.time_utils import to_datetime
 
@@ -422,6 +510,17 @@ class BitableClient:
             fields["month"] = month
         if period_id is not None:
             fields["period_id"] = period_id
+        if task_code:
+            try:
+                table_fields = set(await self._get_table_fields_cached(self._table_chore_records))
+            except Exception:
+                table_fields = set()
+            if "task_code" in table_fields:
+                fields["task_code"] = task_code
+            else:
+                logger.warning(
+                    "chore_records field 'task_code' not found; leaf action is not persisted"
+                )
         return await self._append_record(self._table_chore_records, fields)
 
     async def append_chore_records(
@@ -439,15 +538,17 @@ class BitableClient:
         period_id: str | None = None,
     ) -> list[dict | None]:
         from app.chore_service import get_task_points
+        from app.chore_taxonomy import ACTIONS_BY_CODE
 
         results = []
         for task in tasks:
-            points = get_task_points(task.task_type)
+            points = 1 if ACTIONS_BY_CODE.get(task.task_code) else get_task_points(task.task_type)
             result = await self.append_chore_record(
                 message_id=message_id,
                 chat_id=chat_id,
                 sender_id=sender_id,
                 task_type=task.task_type,
+                task_code=task.task_code or None,
                 points=points,
                 confidence=task.confidence,
                 evidence=task.evidence,
@@ -509,7 +610,9 @@ class BitableClient:
         if skipped:
             logger.warning("settlement_records missing fields, skipped: %s", skipped)
         if "period_id" not in fields:
-            logger.error("settlement_records table missing required 'period_id' field, cannot write")
+            logger.error(
+                "settlement_records table missing required 'period_id' field, cannot write"
+            )
             return None
         return await self._append_record(self._table_settlement_records, fields)
 

@@ -37,14 +37,26 @@ async def main():
         ai_result_json=json.dumps(
             {
                 "tasks": [
-                    {"task_type": "洗碗", "confidence": 0.95, "evidence": "洗了碗"},
-                    {"task_type": "拖地", "confidence": 0.95, "evidence": "拖了地"},
+                    {
+                        "task_type": "洗碗",
+                        "task_code": "wash_dishes",
+                        "confidence": 0.95,
+                        "evidence": "洗了碗",
+                    },
+                    {
+                        "task_type": "拖地",
+                        "task_code": "mop_floor",
+                        "confidence": 0.95,
+                        "evidence": "拖了地",
+                    },
                 ],
                 "ignored": [],
+                "clarifications": [],
                 "need_confirm": False,
             },
             ensure_ascii=False,
         ),
+        capability="chore",
     )
     print(f"  raw_inputs 结果: {ri_result}")
     if ri_result and ri_result.get("code") == 0:
@@ -61,7 +73,8 @@ async def main():
         chat_id="test_chat_001",
         sender_id="test_user_001",
         task_type="洗碗",
-        points=5,
+        task_code="wash_dishes",
+        points=1,
         confidence=0.95,
         evidence="洗了碗",
         source_text="我洗了碗还拖了地",
@@ -77,8 +90,12 @@ async def main():
     # 3. Write multiple chore_records via append_chore_records
     print("\n[3/3] 写入 chore_records (批量) 测试...")
     tasks = [
-        ParsedChoreTask(task_type="洗碗", confidence=0.95, evidence="洗了碗"),
-        ParsedChoreTask(task_type="拖地", confidence=0.95, evidence="拖了地"),
+        ParsedChoreTask(
+            task_type="洗碗", task_code="wash_dishes", confidence=0.95, evidence="洗了碗"
+        ),
+        ParsedChoreTask(
+            task_type="拖地", task_code="mop_floor", confidence=0.95, evidence="拖了地"
+        ),
     ]
     cr_results = await bitable_client.append_chore_records(
         message_id="test_msg_001",
