@@ -122,7 +122,7 @@ class ParserContractTests(unittest.TestCase):
             ["tidy_room", "organize_items"],
         )
 
-    def test_incomplete_clarification_does_not_trigger_a_question(self):
+    def test_clarification_is_kept_even_when_model_fields_are_not_completed(self):
         source = "我正在收拾房间"
         result = self.parse(
             [
@@ -137,8 +137,35 @@ class ParserContractTests(unittest.TestCase):
             ],
             source,
         )
-        self.assertEqual(result.clarifications, [])
-        self.assertFalse(result.need_confirm)
+        self.assertEqual(result.tasks, [])
+        self.assertTrue(result.need_confirm)
+        self.assertEqual(len(result.clarifications), 1)
+        self.assertEqual(result.clarifications[0].reason, "in_progress")
+
+    def test_bare_task_clarification_is_kept(self):
+        source = "洗碗"
+        result = self.parse(
+            [
+                clause(
+                    source,
+                    decision="clarify",
+                    actor="unclear",
+                    completion="none",
+                    task_code="",
+                    candidates=["wash_dishes"],
+                    reason="bare_task_name",
+                )
+            ],
+            source,
+        )
+        self.assertFalse(result.failed)
+        self.assertEqual(result.tasks, [])
+        self.assertTrue(result.need_confirm)
+        self.assertEqual(len(result.clarifications), 1)
+        self.assertEqual(
+            [task.task_code for task in result.clarifications[0].candidates],
+            ["wash_dishes"],
+        )
 
     def test_unsupported_is_kept_out_of_scored_tasks(self):
         source = "我买了菜"

@@ -239,9 +239,10 @@ def _parse_clauses(
                 }
 
         elif decision == "clarify":
-            if actor != "self" or polarity != "positive" or completion != "completed":
-                ignored.append(f"{quote}：{reason}")
-                continue
+            # 模型已判断这条需要先向用户确认（动作不明，或群聊只报了裸任务名）。
+            # clarify 本身不计分，直接把问题问出去；不要再用 accept 的
+            # actor/completion 条件二次过滤，否则裸任务名的 clarify 会被降级为
+            # ignored，用户只会看到“这条没有计分”。
             raw_candidates = clause.get("candidates", [])
             if not isinstance(raw_candidates, list):
                 raise ValueError(f"clause {index} candidates is not a list")
